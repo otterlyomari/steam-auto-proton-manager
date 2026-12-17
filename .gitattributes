@@ -1,0 +1,4 @@
+*.python linguist-detectable=false 
+*.py linguist-detectable=false 
+*.rs linguist-detectable=true
+*.qml linguist-detectable=true
