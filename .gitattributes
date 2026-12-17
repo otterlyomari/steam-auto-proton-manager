@@ -1,0 +1,14 @@
+# Normalize line endings across platforms (keep Linux shell scripts as LF)
+* text=auto
+*.sh text eol=lf
+
+# Ensure Rust and QML are counted as primary languages
+*.rs linguist-detectable=true
+*.qml linguist-detectable=true
+
+# Exclude any leftover Python files, build artifacts, or IDE configs from language stats
+*.py linguist-detectable=false linguist-vendored=true
+*.pyw linguist-detectable=false linguist-vendored=true
+*.pyi linguist-detectable=false linguist-vendored=true
+target/** linguist-vendored=true
+.qmlls.ini linguist-vendored=true
