@@ -3,8 +3,10 @@
 *.sh text eol=lf
 
 # Ensure Rust and QML are counted as primary languages
-*.rs linguist-detectable=true
-*.qml linguist-detectable=true
+*.rs linguist-detectable
+*.qml linguist-detectable
+src/* linguist-detectable
+qml/* linguist-detectable
 
 # Exclude any leftover Python files, build artifacts, or IDE configs from language stats
 *.py linguist-detectable=false linguist-vendored=true
