@@ -4,7 +4,7 @@
 #include <QStringList>
 
 extern "C" void sap_init_bundled_icon_theme() {
-    if (!QFile::exists(QStringLiteral(":/icons/SmokedGlass/index.theme"))) {
+    if (!QFile::exists(QStringLiteral(":/icons/Pressure/index.theme"))) {
         return;
     }
     QStringList paths = QIcon::themeSearchPaths();
@@ -12,5 +12,5 @@ extern "C" void sap_init_bundled_icon_theme() {
         paths.prepend(QStringLiteral(":/icons"));
         QIcon::setThemeSearchPaths(paths);
     }
-    QIcon::setThemeName(QStringLiteral("SmokedGlass"));
+    QIcon::setThemeName(QStringLiteral("Pressure"));
 }

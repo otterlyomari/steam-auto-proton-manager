@@ -12,6 +12,8 @@ pub struct RulesConfig {
     pub skip_appids: HashSet<String>,
     pub skip_keywords: Vec<String>,
     pub target_tool: String,
+    pub rtsp_tool: String,
+    pub lina_tool: String,
     pub priority: String,
 }
 
@@ -21,8 +23,14 @@ impl Default for RulesConfig {
             rtsp_keywords: vec!["rtsp".into()],
             lina_keywords: vec!["lina".into()],
             skip_appids: HashSet::new(),
-            skip_keywords: vec!["proton".into(), "steam linux runtime".into(), "redistributable".into()],
+            skip_keywords: vec![
+                "proton".into(),
+                "steam linux runtime".into(),
+                "redistributable".into(),
+            ],
             target_tool: "proton_experimental".into(),
+            rtsp_tool: "Proton-GE RTSP Latest".into(),
+            lina_tool: "GE-Proton10-34-lina-fixes-v2".into(),
             priority: "250".into(),
         }
     }
@@ -202,29 +210,35 @@ pub fn plan_mappings(
         }
 
         let lower_name = app.name.to_lowercase();
-        let reason = if rules
+        let (reason, tool) = if rules
             .rtsp_keywords
             .iter()
             .any(|k| !k.is_empty() && lower_name.contains(&k.to_lowercase()))
         {
-            "unmapped game (rtsp match)".to_string()
+            (
+                "unmapped game (rtsp match)".to_string(),
+                rules.rtsp_tool.as_str(),
+            )
         } else if rules
             .lina_keywords
             .iter()
             .any(|k| !k.is_empty() && lower_name.contains(&k.to_lowercase()))
         {
-            "unmapped game (lina match)".to_string()
+            (
+                "unmapped game (lina match)".to_string(),
+                rules.lina_tool.as_str(),
+            )
         } else if force {
-            "forced unmapped game".to_string()
+            ("forced unmapped game".to_string(), rules.target_tool.as_str())
         } else {
-            "unmapped game".to_string()
+            ("unmapped game".to_string(), rules.target_tool.as_str())
         };
 
         actions.push(PlannedAction::Set {
             app_id: app.app_id.clone(),
             name: app.name.clone(),
             entry: CompatEntry {
-                name: rules.target_tool.clone(),
+                name: tool.to_string(),
                 config: String::new(),
                 priority: rules.priority.clone(),
             },

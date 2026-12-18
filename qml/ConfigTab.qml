@@ -206,7 +206,7 @@ ScrollView {
 
                 CheckBox {
                     id: liveWriteBox
-                    text: "Allow live writes while Steam is running"
+                    text: "Allow live writes while Steam is running (Not recommended)"
                     checked: Boolean(configTab.controller.liveWrite)
                     hoverEnabled: true
                     font.family: configTab.theme.fontFamily

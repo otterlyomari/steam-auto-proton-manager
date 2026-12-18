@@ -1,9 +1,11 @@
 use crate::config::{load_config, save_config};
-use crate::engine::{default_state_dir, detect_steam_paths, drain_pending_if_steam_closed, run_engine};
-use crate::mapper::RulesConfig;
+use crate::engine::{
+    default_state_dir, detect_steam_paths, drain_pending_if_steam_closed, run_engine,
+};
+use crate::config::rules_from_config;
 use crate::system::{
-    is_steam_running, parse_journal_logs, run_script_flag, trigger_service, watcher_status,
-    LogFilterRules,
+    LogFilterRules, is_steam_running, parse_journal_logs, run_script_flag, trigger_service,
+    watcher_status,
 };
 use std::path::PathBuf;
 use std::pin::Pin;
@@ -183,7 +185,7 @@ impl cxx_qt::Initialize for proton_bridge::ProtonController {
             .set_steam_dir(cxx_qt_lib::QString::from(resolved_dir.as_str()));
         self.as_mut()
             .set_config_vdf(cxx_qt_lib::QString::from(resolved_vdf.as_str()));
-        self.as_mut().set_live_write(false);
+        self.as_mut().set_live_write(cfg.live_write);
 
         self.as_mut().set_max_backups(cfg.max_backups as i32);
         self.as_mut()
@@ -393,7 +395,7 @@ impl proton_bridge::ProtonController {
         let (steam_dir, config_vdf) = self.as_mut().sync_steam_paths();
         let cfg = load_config();
         let state_dir = default_state_dir();
-        let rules = RulesConfig::default();
+        let rules = rules_from_config(&cfg);
 
         if !is_steam_running() {
             let _ = drain_pending_if_steam_closed(&steam_dir, &state_dir, cfg.max_backups as usize);
@@ -437,6 +439,7 @@ impl proton_bridge::ProtonController {
     pub fn save_rules_and_config(mut self: Pin<&mut Self>) {
         let _ = self.as_mut().sync_steam_paths();
         let mut cfg = load_config();
+        cfg.live_write = *self.as_ref().live_write();
         cfg.max_backups = (*self.as_ref().max_backups()).clamp(1, 50) as u32;
         cfg.rtsp_keywords = split_csv(&self.as_ref().rtsp_keywords().to_string(), true);
         cfg.lina_keywords = split_csv(&self.as_ref().lina_keywords().to_string(), true);

@@ -4,6 +4,7 @@ use std::fs;
 use std::path::PathBuf;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct UiSettings {
     pub theme: String,
     pub font_family: String,
@@ -13,6 +14,18 @@ pub struct UiSettings {
     pub dyslexia_friendly: bool,
     pub high_contrast: bool,
     pub screen_reader_hints: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AppConfig {
+    pub live_write: bool,
+    pub max_backups: u32,
+    pub rtsp_keywords: Vec<String>,
+    pub lina_keywords: Vec<String>,
+    pub skip_appids: Vec<String>,
+    pub skip_keywords: Vec<String>,
+    pub ui: UiSettings,
 }
 
 impl Default for UiSettings {
@@ -30,20 +43,11 @@ impl Default for UiSettings {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct AppConfig {
-    pub max_backups: u32,
-    pub rtsp_keywords: Vec<String>,
-    pub lina_keywords: Vec<String>,
-    pub skip_appids: Vec<String>,
-    pub skip_keywords: Vec<String>,
-    pub ui: UiSettings,
-}
-
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
             max_backups: 5,
+            live_write: false,
             rtsp_keywords: vec![
                 "visual novel".to_string(),
                 "utawarerumono".to_string(),
@@ -75,13 +79,35 @@ pub fn config_path() -> PathBuf {
     PathBuf::from("~/.config/steam-auto-proton/config.json")
 }
 
+pub fn rules_from_config(cfg: &AppConfig) -> crate::mapper::RulesConfig {
+    let mut rules = crate::mapper::RulesConfig::default();
+    if !cfg.rtsp_keywords.is_empty() {
+        rules.rtsp_keywords = cfg.rtsp_keywords.clone();
+    }
+    if !cfg.lina_keywords.is_empty() {
+        rules.lina_keywords = cfg.lina_keywords.clone();
+    }
+    rules.skip_appids = cfg.skip_appids.iter().cloned().collect();
+    if !cfg.skip_keywords.is_empty() {
+        rules.skip_keywords = cfg.skip_keywords.clone();
+    }
+    rules
+}
+
 pub fn save_config(cfg: &AppConfig) -> Result<(), String> {
     let path = config_path();
+    eprintln!("[config] saving to {}", path.display());
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        fs::create_dir_all(parent).map_err(|e| {
+            eprintln!("[config] create_dir_all failed for {}: {e}", parent.display());
+            e.to_string()
+        })?;
     }
     let json = serde_json::to_string_pretty(cfg).map_err(|e| e.to_string())?;
-    fs::write(path, json).map_err(|e| e.to_string())
+    fs::write(&path, json).map_err(|e| {
+        eprintln!("[config] write failed for {}: {e}", path.display());
+        e.to_string()
+    })
 }
 
 pub fn load_config() -> AppConfig {

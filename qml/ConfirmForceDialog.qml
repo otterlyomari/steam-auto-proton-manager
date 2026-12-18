@@ -62,7 +62,7 @@ Dialog {
             anchors.rightMargin: 12
             standardButtons: Dialog.Yes | Dialog.Cancel
             background: Item {}
-            onAccepted: confirmForceDialog.controller.forceRemap()
+            onAccepted: confirmForceDialog.controller.forceRemap(true)
         }
     }
 }
