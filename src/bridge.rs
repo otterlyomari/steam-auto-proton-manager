@@ -1,4 +1,6 @@
 use crate::config::{load_config, save_config};
+use crate::engine::{default_state_dir, detect_steam_paths, drain_pending_if_steam_closed, run_engine};
+use crate::mapper::RulesConfig;
 use crate::system::{
     is_steam_running, parse_journal_logs, run_script_flag, trigger_service, watcher_status,
     LogFilterRules,
@@ -56,6 +58,9 @@ pub mod proton_bridge {
         #[qproperty(bool, compact_rows)]
         #[qproperty(bool, show_footer_credits)]
         #[qproperty(bool, screen_reader_hints)]
+        #[qproperty(QString, steam_dir)]
+        #[qproperty(QString, config_vdf)]
+        #[qproperty(bool, live_write)]
         #[qproperty(i32, max_backups)]
         #[qproperty(QString, rtsp_keywords)]
         #[qproperty(QString, lina_keywords)]
@@ -119,6 +124,9 @@ pub struct ProtonControllerRust {
     pub compact_rows: bool,
     pub show_footer_credits: bool,
     pub screen_reader_hints: bool,
+    pub steam_dir: cxx_qt_lib::QString,
+    pub config_vdf: cxx_qt_lib::QString,
+    pub live_write: bool,
     pub max_backups: i32,
     pub rtsp_keywords: cxx_qt_lib::QString,
     pub lina_keywords: cxx_qt_lib::QString,
@@ -145,6 +153,18 @@ fn split_csv(s: &str, lower: bool) -> Vec<String> {
 impl cxx_qt::Initialize for proton_bridge::ProtonController {
     fn initialize(mut self: Pin<&mut Self>) {
         let cfg = load_config();
+        let (detected_dir, detected_vdf) = detect_steam_paths();
+
+        let resolved_dir = detected_dir.to_string_lossy().into_owned();
+        let resolved_vdf = if detected_vdf.exists() {
+            detected_vdf.to_string_lossy().into_owned()
+        } else {
+            PathBuf::from(&resolved_dir)
+                .join("config/config.vdf")
+                .to_string_lossy()
+                .into_owned()
+        };
+
         self.as_mut()
             .set_theme_name(cxx_qt_lib::QString::from(&cfg.ui.theme));
         self.as_mut()
@@ -158,6 +178,12 @@ impl cxx_qt::Initialize for proton_bridge::ProtonController {
             .set_show_footer_credits(cfg.ui.show_footer_credits);
         self.as_mut()
             .set_screen_reader_hints(cfg.ui.screen_reader_hints);
+
+        self.as_mut()
+            .set_steam_dir(cxx_qt_lib::QString::from(resolved_dir.as_str()));
+        self.as_mut()
+            .set_config_vdf(cxx_qt_lib::QString::from(resolved_vdf.as_str()));
+        self.as_mut().set_live_write(false);
 
         self.as_mut().set_max_backups(cfg.max_backups as i32);
         self.as_mut()
@@ -181,6 +207,35 @@ impl cxx_qt::Initialize for proton_bridge::ProtonController {
 }
 
 impl proton_bridge::ProtonController {
+    fn sync_steam_paths(mut self: Pin<&mut Self>) -> (PathBuf, PathBuf) {
+        let current_dir = self.as_ref().steam_dir().to_string();
+        let (detected_dir, detected_vdf) = detect_steam_paths();
+
+        let steam_dir = if current_dir.trim().is_empty() {
+            detected_dir
+        } else {
+            PathBuf::from(current_dir.trim())
+        };
+
+        let current_vdf = self.as_ref().config_vdf().to_string();
+        let config_vdf = if current_vdf.trim().is_empty() {
+            if detected_vdf.exists() && steam_dir == detect_steam_paths().0 {
+                detected_vdf
+            } else {
+                steam_dir.join("config/config.vdf")
+            }
+        } else {
+            PathBuf::from(current_vdf.trim())
+        };
+
+        self.as_mut()
+            .set_steam_dir(cxx_qt_lib::QString::from(steam_dir.to_string_lossy().as_ref()));
+        self.as_mut()
+            .set_config_vdf(cxx_qt_lib::QString::from(config_vdf.to_string_lossy().as_ref()));
+
+        (steam_dir, config_vdf)
+    }
+
     pub fn close_logs_on_exit(mut self: Pin<&mut Self>) {
         set_logs_closed_persisted(true);
         self.as_mut().set_logs_cleared_on_exit(true);
@@ -207,6 +262,7 @@ impl proton_bridge::ProtonController {
         kind_filter: cxx_qt_lib::QString,
         query: cxx_qt_lib::QString,
     ) {
+        let _ = self.as_mut().sync_steam_paths();
         let watcher = watcher_status();
         let steam_state = if is_steam_running() {
             "running"
@@ -263,7 +319,6 @@ impl proton_bridge::ProtonController {
                 continue;
             }
             let (bg, fg) = row.kind.colors(high_contrast);
-            // Format: "KIND|BG|FG|TIMESTAMP|MESSAGE"
             let packed = format!(
                 "{}|{}|{}|{}|{}",
                 kind_label, bg, fg, row.timestamp, row.message
@@ -283,12 +338,18 @@ impl proton_bridge::ProtonController {
     pub fn dry_run(mut self: Pin<&mut Self>) {
         match run_script_flag("--dry-run") {
             Ok(text) => {
+                let sanitized: String = text
+                    .lines()
+                    .map(|line| {
+                        line.chars()
+                            .filter(|c| !c.is_control())
+                            .collect::<String>()
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n");
+
                 self.as_mut()
-                    .set_last_action_output(cxx_qt_lib::QString::from(&text));
-                self.as_mut().alert_message(
-                    cxx_qt_lib::QString::from("Dry-Run Preview"),
-                    cxx_qt_lib::QString::from(&text),
-                );
+                    .set_last_action_output(cxx_qt_lib::QString::from(&sanitized));
             }
             Err(err) => {
                 self.as_mut().alert_message(
@@ -316,11 +377,12 @@ impl proton_bridge::ProtonController {
     }
 
     pub fn force_remap(mut self: Pin<&mut Self>, confirmed: bool) {
-        if is_steam_running() {
+        let live_write = *self.as_ref().live_write();
+        if is_steam_running() && !live_write {
             self.as_mut().alert_message(
                 cxx_qt_lib::QString::from("Steam Is Running"),
                 cxx_qt_lib::QString::from(
-                    "Close Steam before running Force Re-Map so Steam does not overwrite config.vdf on exit.",
+                    "Close Steam before running Force Re-Map, or enable live writes in Config.",
                 ),
             );
             return;
@@ -328,13 +390,32 @@ impl proton_bridge::ProtonController {
         if !confirmed {
             return;
         }
-        match run_script_flag("--force") {
-            Ok(text) => {
+        let (steam_dir, config_vdf) = self.as_mut().sync_steam_paths();
+        let cfg = load_config();
+        let state_dir = default_state_dir();
+        let rules = RulesConfig::default();
+
+        if !is_steam_running() {
+            let _ = drain_pending_if_steam_closed(&steam_dir, &state_dir, cfg.max_backups as usize);
+        }
+
+        match run_engine(
+            &steam_dir,
+            Some(&config_vdf),
+            &state_dir,
+            cfg.max_backups as usize,
+            &rules,
+            false,
+            live_write,
+            true,
+        ) {
+            Ok(outcome) => {
+                let msg = format!("{outcome:?}");
                 self.as_mut()
-                    .set_last_action_output(cxx_qt_lib::QString::from(&text));
+                    .set_last_action_output(cxx_qt_lib::QString::from(&msg));
                 self.as_mut().alert_message(
                     cxx_qt_lib::QString::from("Force Re-Map Complete"),
-                    cxx_qt_lib::QString::from(&text),
+                    cxx_qt_lib::QString::from(&msg),
                 );
             }
             Err(err) => {
@@ -354,6 +435,7 @@ impl proton_bridge::ProtonController {
     }
 
     pub fn save_rules_and_config(mut self: Pin<&mut Self>) {
+        let _ = self.as_mut().sync_steam_paths();
         let mut cfg = load_config();
         cfg.max_backups = (*self.as_ref().max_backups()).clamp(1, 50) as u32;
         cfg.rtsp_keywords = split_csv(&self.as_ref().rtsp_keywords().to_string(), true);

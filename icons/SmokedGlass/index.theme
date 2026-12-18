@@ -1,0 +1,10 @@
+[Icon Theme]
+Name=SmokedGlass
+Comment=Bundled icon theme for this application
+Directories=scalable/actions
+
+[scalable/actions]
+Size=24
+MinSize=16
+MaxSize=256
+Type=Scalable

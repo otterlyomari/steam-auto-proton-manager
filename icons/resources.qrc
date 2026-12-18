@@ -1,0 +1,7 @@
+<!DOCTYPE RCC>
+<RCC version="1.0">
+  <qresource prefix="/icons">
+    <file alias="SmokedGlass/index.theme">SmokedGlass/index.theme</file>
+    <file alias="SmokedGlass/scalable/actions/view-refresh.svg">SmokedGlass/scalable/actions/view-refresh.svg</file>
+  </qresource>
+</RCC>

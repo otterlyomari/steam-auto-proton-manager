@@ -118,13 +118,23 @@ pub fn run_script_flag(flag: &str) -> Result<String, String> {
         return Err(format!("Command exited with status {}", out.status));
     }
 
-    let trimmed = combined.trim();
-    if trimmed.is_empty() {
-        Ok("Completed with no output.".to_string())
-    } else {
-        let chars: Vec<char> = trimmed.chars().collect();
-        let start = chars.len().saturating_sub(2500);
-        Ok(chars[start..].iter().collect())
+   let trimmed = combined.trim();
+        if trimmed.is_empty() {
+            Ok("Completed with no output.".to_string())
+        } else {
+            const MAX_CHARS: usize = 16000;
+            let chars: Vec<char> = trimmed.chars().collect();
+            if chars.len() <= MAX_CHARS {
+                return Ok(trimmed.to_string());
+            }
+            let mut start = chars.len() - MAX_CHARS;
+            while start < chars.len() && chars[start] != '\n' {
+                start += 1;
+            }
+            if start < chars.len() {
+                start += 1;
+            }
+            Ok(chars[start..].iter().collect())
     }
 }
 

@@ -1,48 +1,105 @@
+mod backup;
 mod bridge;
 mod config;
+mod engine;
+mod mapper;
 mod system;
+mod vdf;
 
-use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QQuickStyle, QString, QUrl};
+use engine::{
+    RunOutcome, default_state_dir, default_steam_dir, drain_pending_if_steam_closed, run_engine,
+};
+use mapper::RulesConfig;
 
-fn run_headless_if_requested() -> Option<i32> {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.is_empty() {
-        return None;
+
+unsafe extern "C" {
+    fn sap_init_bundled_icon_theme();
+}
+
+fn init_icon_theme() {
+    unsafe { sap_init_bundled_icon_theme(); }
+}
+
+fn run_gui() {
+    use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QString, QUrl};
+
+    let mut app = QGuiApplication::new();
+    init_icon_theme();
+
+    let mut engine = QQmlApplicationEngine::new();
+
+    if let Some(engine) = engine.as_mut() {
+        let qml_url = QUrl::from(&QString::from(
+            "qrc:/qt/qml/com/tidemere/steamautoproton/qml/Main.qml",
+        ));
+        engine.load(&qml_url);
     }
 
-    if args.iter().any(|a| a == "--dry-run") {
-        println!("[WOULD SET] Dry-run check using current rules and config.");
-        return Some(0);
+    if let Some(app) = app.as_mut() {
+        app.exec();
     }
-
-    if args.iter().any(|a| a == "--force") {
-        println!("[SET] Force re-map requested.");
-        return Some(0);
-    }
-
-    if args.iter().any(|a| a == "--apply" || a == "--daemon-run") {
-        println!("[INFO] Running headless Steam Proton mapping pass.");
-        return Some(0);
-    }
-
-    None
 }
 
 fn main() {
-    if let Some(code) = run_headless_if_requested() {
-        std::process::exit(code);
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let has_cli_flag = args.iter().any(|a| {
+        matches!(
+            a.as_str(),
+            "--apply" | "--dry-run" | "--force" | "--drain" | "--live-write"
+        )
+    });
+
+    if has_cli_flag {
+        let dry_run = args.iter().any(|a| a == "--dry-run");
+        let force = args.iter().any(|a| a == "--force");
+        let drain_only = args.iter().any(|a| a == "--drain");
+        let live_write = args.iter().any(|a| a == "--live-write");
+
+        let steam_dir = default_steam_dir();
+        let state_dir = default_state_dir();
+        let rules = RulesConfig::default();
+        let max_backups = 10;
+
+        let res = if drain_only {
+            drain_pending_if_steam_closed(&steam_dir, &state_dir, max_backups).map(|opt| match opt {
+                Some(n) => format!("[APPLIED] drained={n}"),
+                None => "[INFO] No pending mappings to drain (or Steam still running).".into(),
+            })
+        } else {
+            run_engine(
+                &steam_dir,
+                None,
+                &state_dir,
+                max_backups,
+                &rules,
+                dry_run,
+                live_write,
+                force,
+            )
+            .map(|outcome| match outcome {
+                RunOutcome::DryRun { would_set, keep, skip } => {
+                    format!("[WOULD SET] would_set={would_set} keep={keep} skip={skip}")
+                }
+                RunOutcome::Staged { staged, keep, skip } => {
+                    format!("[STAGED] pending={staged} keep={keep} skip={skip}")
+                }
+                RunOutcome::Applied { set, drained, keep, skip } => {
+                    format!("[APPLIED] set={set} drained={drained} keep={keep} skip={skip}")
+                }
+            })
+        };
+
+        match res {
+            Ok(msg) => {
+                println!("{msg}");
+                std::process::exit(0);
+            }
+            Err(err) => {
+                eprintln!("[ERR] {err}");
+                std::process::exit(1);
+            }
+        }
     }
 
-    let mut app = QGuiApplication::new();
-    QQuickStyle::set_style(&QString::from("Basic"));
-
-    let mut engine = QQmlApplicationEngine::new();
-    if let Some(mut engine_pin) = engine.as_mut() {
-        let url = QUrl::from(&QString::from("qrc:/qt/qml/com/tidemere/steamautoproton/qml/Main.qml"));
-        engine_pin.as_mut().load(&url);
-    }
-
-    if let Some(mut app_pin) = app.as_mut() {
-        app_pin.as_mut().exec();
-    }
+    run_gui();
 }
