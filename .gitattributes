@@ -7,6 +7,7 @@
 *.qml linguist-detectable
 src/* linguist-detectable
 qml/* linguist-detectable
+*.cpp linguist-detectable
 
 # Exclude any leftover Python files, build artifacts, or IDE configs from language stats
 *.py linguist-detectable=false linguist-vendored=true
